@@ -1,17 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getSettingsForRequest, enforcePermission, nomadHeaders, errorResponse } from '@/lib/apiHelpers';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const id = (await params).id;
-  const nomadUrl = request.headers.get('x-nomad-url');
-  if (!nomadUrl) return NextResponse.json({ error: 'Missing config header' }, { status: 400 });
-
   try {
-    const res = await fetch(`${nomadUrl}/v1/job/${id}/allocations`);
+    await enforcePermission(request, 'job:read', id);
+    const settings = await getSettingsForRequest(request);
+    const res = await fetch(`${settings.nomad_url}/v1/job/${id}/allocations`, {
+      headers: nomadHeaders(settings),
+    });
     if (!res.ok) throw new Error(await res.text());
-    
-    const data = await res.json();
-    return NextResponse.json(data);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json(await res.json());
+  } catch (err) {
+    return errorResponse(err);
   }
 }

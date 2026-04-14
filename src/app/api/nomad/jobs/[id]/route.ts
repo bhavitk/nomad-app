@@ -1,85 +1,109 @@
 import { NextRequest, NextResponse } from 'next/server';
+import {
+  getSettingsForRequest,
+  enforcePermission,
+  nomadHeaders,
+  getConsulServiceHealth,
+  errorResponse,
+} from '@/lib/apiHelpers';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const id = (await params).id;
-  const nomadUrl = request.headers.get('x-nomad-url');
-  if (!nomadUrl) return NextResponse.json({ error: 'Missing config header' }, { status: 400 });
-
   try {
-    const res = await fetch(`${nomadUrl}/v1/job/${id}`);
+    await enforcePermission(request, 'job:read', id);
+    const settings = await getSettingsForRequest(request);
+
+    const res = await fetch(`${settings.nomad_url}/v1/job/${id}`, {
+      headers: nomadHeaders(settings),
+    });
     if (!res.ok) throw new Error(await res.text());
     let jobData = await res.json();
 
-    const consulUrl = request.headers.get('x-consul-url');
-    if (consulUrl) {
-      try {
-        const cr = await fetch(`${consulUrl}/v1/health/state/any`);
-        if (cr.ok) {
-           const checks = await cr.json();
-           const serviceHealth: Record<string, string> = {};
-           checks.forEach((c: any) => {
-              if (!c.ServiceName) return;
-              const name = c.ServiceName;
-              const status = c.Status;
-              if (status === 'critical') serviceHealth[name] = 'critical';
-              else if (status === 'warning' && serviceHealth[name] !== 'critical') serviceHealth[name] = 'warning';
-              else if (status === 'passing' && !serviceHealth[name]) serviceHealth[name] = 'passing';
-           });
-           jobData.ConsulHealth = serviceHealth[jobData.Name] || serviceHealth[jobData.ID] || null;
-        }
-      } catch (e) {}
-    }
+    const serviceHealth = await getConsulServiceHealth(settings);
+    jobData.ConsulHealth = serviceHealth[jobData.Name] || serviceHealth[jobData.ID] || null;
 
     return NextResponse.json(jobData);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (err) {
+    return errorResponse(err);
   }
 }
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const id = (await params).id;
-  const nomadUrl = request.headers.get('x-nomad-url');
-  const searchParams = request.nextUrl.searchParams;
-  const purge = searchParams.get('purge') === 'true';
-  
-  if (!nomadUrl) return NextResponse.json({ error: 'Missing config header' }, { status: 400 });
-
+  const purge = request.nextUrl.searchParams.get('purge') === 'true';
   try {
-    const url = `${nomadUrl}/v1/job/${id}${purge ? '?purge=true' : ''}`;
-    const res = await fetch(url, { method: 'DELETE' });
+    await enforcePermission(request, purge ? 'job:purge' : 'job:stop', id);
+    const settings = await getSettingsForRequest(request);
+
+    const url = `${settings.nomad_url}/v1/job/${id}${purge ? '?purge=true' : ''}`;
+    const res = await fetch(url, { method: 'DELETE', headers: nomadHeaders(settings) });
     if (!res.ok) throw new Error(await res.text());
     return NextResponse.json(await res.json());
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (err) {
+    return errorResponse(err);
   }
 }
 
-// Emulate 'starting' a job just like the UI by fetching it, and reposting
 export async function POST(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const id = (await params).id;
-  const nomadUrl = request.headers.get('x-nomad-url');
-  if (!nomadUrl) return NextResponse.json({ error: 'Missing config header' }, { status: 400 });
-
   try {
-    // 1. Fetch current job definition
-    const getRes = await fetch(`${nomadUrl}/v1/job/${id}`);
+    await enforcePermission(request, 'job:submit', id);
+    const settings = await getSettingsForRequest(request);
+
+    const getRes = await fetch(`${settings.nomad_url}/v1/job/${id}`, {
+      headers: nomadHeaders(settings),
+    });
     if (!getRes.ok) throw new Error(`Failed to fetch job definition: ${await getRes.text()}`);
     const jobData = await getRes.json();
-    
-    // Explicitly un-stop the job so Nomad actually evaluates and starts it!
     jobData.Stop = false;
-    
-    // 2. Re-register (POST to /v1/jobs)
-    // The payload needs to be wrapped in a "Job" object
-    const postRes = await fetch(`${nomadUrl}/v1/jobs`, {
+
+    const postRes = await fetch(`${settings.nomad_url}/v1/jobs`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: nomadHeaders(settings),
       body: JSON.stringify({ Job: jobData }),
     });
     if (!postRes.ok) throw new Error(`Failed to start job: ${await postRes.text()}`);
-    
     return NextResponse.json(await postRes.json());
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (err) {
+    return errorResponse(err);
+  }
+}
+
+export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+  const id = (await params).id;
+  try {
+    await enforcePermission(request, 'job:edit', id);
+    const settings = await getSettingsForRequest(request);
+    const body = await request.json();
+
+    let jobJson: Record<string, unknown>;
+
+    if (body.hcl) {
+      const parseRes = await fetch(`${settings.nomad_url}/v1/jobs/parse`, {
+        method: 'POST',
+        headers: nomadHeaders(settings),
+        body: JSON.stringify({
+          JobHCL: body.hcl,
+          Variables: body.variables ?? '',
+          Canonicalize: true,
+        }),
+      });
+      if (!parseRes.ok) throw new Error(await parseRes.text());
+      jobJson = await parseRes.json();
+    } else if (body.job) {
+      jobJson = body.job;
+    } else {
+      return NextResponse.json({ error: 'Provide either hcl or job field' }, { status: 400 });
+    }
+
+    const putRes = await fetch(`${settings.nomad_url}/v1/jobs`, {
+      method: 'POST',
+      headers: nomadHeaders(settings),
+      body: JSON.stringify({ Job: jobJson }),
+    });
+    if (!putRes.ok) throw new Error(await putRes.text());
+    return NextResponse.json(await putRes.json());
+  } catch (err) {
+    return errorResponse(err);
   }
 }

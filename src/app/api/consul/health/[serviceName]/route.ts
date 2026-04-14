@@ -1,17 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { getSettingsForRequest, enforcePermission, consulHeaders, errorResponse } from '@/lib/apiHelpers';
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ serviceName: string }> }) {
   const serviceName = (await params).serviceName;
-  const consulUrl = request.headers.get('x-consul-url');
-  if (!consulUrl) return NextResponse.json({ error: 'Missing x-consul-url header' }, { status: 400 });
-
   try {
-    const res = await fetch(`${consulUrl}/v1/health/service/${serviceName}`);
+    await enforcePermission(request, 'job:read');
+    const settings = await getSettingsForRequest(request);
+
+    const res = await fetch(`${settings.consul_url}/v1/health/service/${serviceName}`, {
+      headers: consulHeaders(settings),
+    });
     if (!res.ok) throw new Error(await res.text());
-    
-    const data = await res.json();
-    return NextResponse.json(data);
-  } catch (error: any) {
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    return NextResponse.json(await res.json());
+  } catch (err) {
+    return errorResponse(err);
   }
 }

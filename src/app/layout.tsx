@@ -9,6 +9,8 @@ config.autoAddCss = false;
 
 import Sidebar from '@/components/Sidebar';
 import Header from '@/components/Header';
+import Providers from '@/components/Providers';
+import { AuthProvider } from '@/context/AuthContext';
 
 // CSS variable fonts — applied to <html> so vars are globally available
 const inter = Inter({
@@ -36,15 +38,19 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
       <body className="antialiased">
-        <Sidebar />
-        <div className="pl-64 flex flex-col min-h-screen">
-          <Header />
-          <main className="flex-1 p-8">
-            <div className="max-w-7xl mx-auto">
-              {children}
+        <AuthProvider>
+          <Providers>
+            <Sidebar />
+            <div className="pl-64 flex flex-col min-h-screen">
+              <Header />
+              <main className="flex-1 p-8">
+                <div className="max-w-7xl mx-auto">
+                  {children}
+                </div>
+              </main>
             </div>
-          </main>
-        </div>
+          </Providers>
+        </AuthProvider>
       </body>
     </html>
   );

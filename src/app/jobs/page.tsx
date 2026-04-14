@@ -1,59 +1,23 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useQuery } from '@tanstack/react-query';
 import { fetchBackend } from '@/lib/apiClient';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCube, faSpinner, faSync, faSearch } from '@fortawesome/free-solid-svg-icons';
+import { faCube, faSpinner, faSync, faSearch, faPlus } from '@fortawesome/free-solid-svg-icons';
 
 export default function JobsPage() {
-  const [jobs, setJobs] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
-  const [timeLeft, setTimeLeft] = useState(10);
   const [filter, setFilter] = useState('');
   const router = useRouter();
 
-  useEffect(() => {
-    let mounted = true;
-    let timeRemaining = 10;
-    let isFetching = false;
+  const { data: jobs = [], isLoading: loading, isFetching: refreshing, error: queryError } = useQuery<any[]>({
+    queryKey: ['jobs'],
+    queryFn: () => fetchBackend('/api/nomad/jobs'),
+    refetchInterval: 10_000,
+  });
 
-    const fetchJobs = async () => {
-      if (isFetching) return;
-      isFetching = true;
-      if (mounted) setRefreshing(true);
-      try {
-        const data = await fetchBackend('/api/nomad/jobs');
-        if (mounted) { setJobs(data); setError(null); }
-      } catch (err: any) {
-        if (mounted) setError(err.message);
-      } finally {
-        if (mounted) {
-          isFetching = false;
-          setRefreshing(false);
-          setLoading(false);
-          timeRemaining = 10;
-          setTimeLeft(10);
-        }
-      }
-    };
-
-    fetchJobs();
-
-    const interval = setInterval(() => {
-      if (isFetching) return;
-      timeRemaining -= 1;
-      if (timeRemaining <= 0) {
-        fetchJobs();
-      } else {
-        if (mounted) setTimeLeft(timeRemaining);
-      }
-    }, 1000);
-
-    return () => { mounted = false; clearInterval(interval); };
-  }, []);
+  const error = queryError ? (queryError as Error).message : null;
 
   const getStatusDisplay = (job: any) => {
     if (job.Stop) return 'stopped';
@@ -71,10 +35,6 @@ export default function JobsPage() {
       job.ID.toLowerCase().includes(filter.toLowerCase()) ||
       job.Name.toLowerCase().includes(filter.toLowerCase()),
   );
-
-  const radius = 8;
-  const circumference = 2 * Math.PI * radius;
-  const strokeDashoffset = circumference - (timeLeft / 10) * circumference;
 
   if (loading && jobs.length === 0) {
     return (
@@ -98,26 +58,19 @@ export default function JobsPage() {
           </p>
         </div>
 
-        {/* Sync indicator */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
-          {refreshing ? (
+        {/* Actions */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginTop: '4px' }}>
+          {refreshing && (
             <FontAwesomeIcon icon={faSync} spin style={{ color: '#a855f7', width: '14px', height: '14px' }} />
-          ) : (
-            <svg width="20" height="20" style={{ transform: 'rotate(-90deg)', display: 'block' }}>
-              <circle cx="10" cy="10" r={radius} stroke="rgba(0,0,0,0.1)" strokeWidth="2" fill="transparent" />
-              <circle
-                cx="10" cy="10" r={radius}
-                stroke="#a855f7" strokeWidth="2" fill="transparent"
-                strokeDasharray={circumference}
-                strokeDashoffset={strokeDashoffset}
-                strokeLinecap="round"
-                style={{ transition: 'stroke-dashoffset 1s linear' }}
-              />
-            </svg>
           )}
-          <span style={{ fontSize: '0.75rem', color: 'rgba(15,23,42,0.4)', fontVariantNumeric: 'tabular-nums' }}>
-            {refreshing ? 'Syncing…' : `Sync in ${timeLeft.toString().padStart(2, '0')}s`}
-          </span>
+          <button
+            onClick={() => router.push('/jobs/new')}
+            className="btn-primary"
+            style={{ display: 'flex', alignItems: 'center', gap: '7px', padding: '9px 18px', fontSize: '0.875rem' }}
+          >
+            <FontAwesomeIcon icon={faPlus} style={{ width: '12px' }} />
+            Run Job
+          </button>
         </div>
       </div>
 

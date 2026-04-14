@@ -3,7 +3,8 @@
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
-import { faCube, faHeartPulse, faTachometerAlt, faCog } from '@fortawesome/free-solid-svg-icons';
+import { faCube, faHeartPulse, faTachometerAlt, faCog, faUsers, faUserGroup, faShieldHalved, faRightFromBracket } from '@fortawesome/free-solid-svg-icons';
+import { useAuth } from '@/context/AuthContext';
 
 const navItems = [
   { label: 'Dashboard',     href: '/',        icon: faTachometerAlt },
@@ -12,8 +13,19 @@ const navItems = [
   { label: 'Settings',      href: '/settings', icon: faCog },
 ];
 
+const adminNavItems = [
+  { label: 'Users',  href: '/admin/users',  icon: faUsers },
+  { label: 'Groups', href: '/admin/groups', icon: faUserGroup },
+  { label: 'Roles',  href: '/admin/roles',  icon: faShieldHalved },
+];
+
 export default function Sidebar() {
   const pathname = usePathname();
+  const { user, logout } = useAuth();
+
+  const initials = user?.name
+    ? user.name.split(' ').map((p: string) => p[0]).join('').toUpperCase().slice(0, 2)
+    : user?.email?.slice(0, 2).toUpperCase() ?? '??';
 
   return (
     <aside
@@ -115,6 +127,41 @@ export default function Sidebar() {
             </Link>
           );
         })}
+
+        {/* Admin section */}
+        {user?.isAdmin && (
+          <>
+            <div
+              style={{
+                fontSize: '0.64rem',
+                fontWeight: 600,
+                letterSpacing: '0.11em',
+                textTransform: 'uppercase',
+                color: 'rgba(15,23,42,0.28)',
+                padding: '0 12px',
+                marginTop: '20px',
+                marginBottom: '8px',
+              }}
+            >
+              Admin
+            </div>
+            {adminNavItems.map((item) => {
+              const isActive = pathname.startsWith(item.href);
+              return (
+                <Link
+                  key={item.label}
+                  href={item.href}
+                  className={`nav-item${isActive ? ' active' : ''}`}
+                >
+                  <div className="nav-icon">
+                    <FontAwesomeIcon icon={item.icon} className="nav-icon-fa" />
+                  </div>
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+          </>
+        )}
       </nav>
 
       {/* ── User Card ── */}
@@ -151,16 +198,25 @@ export default function Sidebar() {
               flexShrink: 0,
             }}
           >
-            AD
+            {initials}
           </div>
-          <div>
-            <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'rgba(15,23,42,0.88)' }}>
-              Admin User
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ fontSize: '0.8125rem', fontWeight: 600, color: 'rgba(15,23,42,0.88)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {user?.name ?? user?.email ?? 'Loading…'}
             </div>
-            <div style={{ fontSize: '0.7rem', color: 'rgba(15,23,42,0.45)' }}>
-              admin@system.local
+            <div style={{ fontSize: '0.7rem', color: 'rgba(15,23,42,0.45)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {user?.email ?? ''}
             </div>
           </div>
+          <button
+            onClick={logout}
+            title="Sign out"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgba(15,23,42,0.35)', padding: '4px', borderRadius: '5px', flexShrink: 0, transition: 'color 0.15s' }}
+            onMouseEnter={(e) => { (e.currentTarget as HTMLButtonElement).style.color = '#ef4444'; }}
+            onMouseLeave={(e) => { (e.currentTarget as HTMLButtonElement).style.color = 'rgba(15,23,42,0.35)'; }}
+          >
+            <FontAwesomeIcon icon={faRightFromBracket} style={{ width: '14px' }} />
+          </button>
         </div>
       </div>
     </aside>

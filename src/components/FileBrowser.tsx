@@ -1,9 +1,13 @@
 'use client';
 
 import { useState, useEffect } from 'react';
+import dynamic from 'next/dynamic';
 import { fetchBackend } from '@/lib/apiClient';
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome';
 import { faFolder, faFile, faLevelUpAlt, faSpinner } from '@fortawesome/free-solid-svg-icons';
+import { detectLanguage } from '@/components/CodeEditor';
+
+const CodeEditor = dynamic(() => import('@/components/CodeEditor'), { ssr: false });
 
 interface FileBrowserProps {
   allocId: string;
@@ -22,11 +26,13 @@ export default function FileBrowser({ allocId }: FileBrowserProps) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [fileContent, setFileContent] = useState<string | null>(null);
+  const [currentFilename, setCurrentFilename] = useState<string>('');
 
   const fetchFiles = async (path: string) => {
     setLoading(true);
     setError(null);
     setFileContent(null);
+    setCurrentFilename('');
     try {
       const data = await fetchBackend(`/api/nomad/allocations/${allocId}/fs?path=${encodeURIComponent(path)}`);
       setFiles(data);
@@ -37,22 +43,17 @@ export default function FileBrowser({ allocId }: FileBrowserProps) {
     }
   };
 
-  const readFile = async (path: string) => {
+  const readFile = async (path: string, filename: string) => {
     setLoading(true);
     setError(null);
     try {
       const resp = await fetch(
         `/api/nomad/allocations/${allocId}/fs?action=cat&path=${encodeURIComponent(path)}`,
-        {
-          headers: {
-            'x-nomad-url': localStorage.getItem('nomad_url') || 'http://localhost:4646',
-            'x-consul-url': localStorage.getItem('consul_url') || 'http://localhost:8500',
-          },
-        },
       );
       if (!resp.ok) throw new Error(await resp.text());
       const text = await resp.text();
       setFileContent(text || '(Empty File)');
+      setCurrentFilename(filename);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -68,7 +69,7 @@ export default function FileBrowser({ allocId }: FileBrowserProps) {
       setCurrentPath(nextPath);
     } else {
       const nextPath = currentPath === '/' ? `/${file.Name}` : `${currentPath}${file.Name}`;
-      readFile(nextPath);
+      readFile(nextPath, file.Name);
     }
   };
 
@@ -152,7 +153,7 @@ export default function FileBrowser({ allocId }: FileBrowserProps) {
           <div style={{ position: 'absolute', top: '10px', right: '12px', zIndex: 1 }}>
             <button
               id="filebrowser-close-btn"
-              onClick={() => setFileContent(null)}
+              onClick={() => { setFileContent(null); setCurrentFilename(''); }}
               style={{
                 background: 'rgba(0,0,0,0.06)',
                 border: '1px solid rgba(0,0,0,0.1)',
@@ -167,23 +168,13 @@ export default function FileBrowser({ allocId }: FileBrowserProps) {
               ✕ Close
             </button>
           </div>
-          <pre
-            style={{
-              margin: 0,
-              padding: '16px',
-              background: '#f6f8fa',
-              color: '#24292f',
-              fontSize: '0.74rem',
-              overflowX: 'auto',
-              maxHeight: '300px',
-              overflowY: 'auto',
-              whiteSpace: 'pre-wrap',
-              fontFamily: 'var(--font-jbmono, monospace)',
-              lineHeight: 1.65,
-            }}
-          >
-            {fileContent}
-          </pre>
+          <CodeEditor
+            value={fileContent}
+            language={detectLanguage(currentFilename)}
+            readOnly
+            height="300px"
+            theme="light"
+          />
         </div>
       ) : (
         <ul style={{ listStyle: 'none', margin: 0, padding: 0, maxHeight: '280px', overflowY: 'auto' }}>
